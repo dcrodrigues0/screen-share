@@ -128,13 +128,25 @@ pub fn App() -> impl IntoView {
             entries.push(format!("Browser user agent: {}", navigator.user_agent().unwrap_or_else(|_| "unavailable".into())));
             entries.push(format!("Platform: {}", js_sys::Reflect::get(navigator.as_ref(), &JsValue::from_str("platform")).ok().and_then(|v| v.as_string()).unwrap_or_else(|| "unavailable".into())));
             entries.push(format!("Secure context: {}", window.is_secure_context()));
-            entries.push("Capture request: video=true, audio=true".into());
+            entries.push("Capture request: video=true, audio=true, windowAudio=window, systemAudio=exclude".into());
         });
         log!("Secure context: {}", window.is_secure_context());
 
         let constraints = DisplayMediaStreamConstraints::new();
         constraints.set_video(&JsValue::TRUE);
         constraints.set_audio(&JsValue::TRUE);
+        // Prefer audio from the selected window (Edge 141+) and avoid offering
+        // full system audio for monitor capture, which can loop call audio back.
+        let _ = js_sys::Reflect::set(
+            constraints.as_ref(),
+            &JsValue::from_str("windowAudio"),
+            &JsValue::from_str("window"),
+        );
+        let _ = js_sys::Reflect::set(
+            constraints.as_ref(),
+            &JsValue::from_str("systemAudio"),
+            &JsValue::from_str("exclude"),
+        );
 
         let promise = match media_devices
             .get_display_media_with_constraints(&constraints){
