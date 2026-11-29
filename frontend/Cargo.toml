@@ -24,6 +24,8 @@ features = [
     "Window",
     "Navigator",
     "MediaDevices",
+    "MediaDeviceInfo",
+    "MediaDeviceKind",
     "MediaStreamConstraints",
     "MediaStream",
     "MediaStreamTrack",

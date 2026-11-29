@@ -13,7 +13,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     DisplayMediaStreamConstraints, HtmlVideoElement, MessageEvent, RtcConfiguration,
     RtcIceCandidateInit, RtcPeerConnection, RtcPeerConnectionIceEvent,
-    RtcIceConnectionState, RtcSdpType, RtcSessionDescriptionInit, RtcTrackEvent,
+    MediaDeviceKind, RtcIceConnectionState, RtcSdpType, RtcSessionDescriptionInit, RtcTrackEvent,
     WebSocket,
 };
 use uuid::Uuid;
@@ -67,6 +67,14 @@ fn stop_media_stream(stream: &web_sys::MediaStream) {
             track.stop();
         }
     });
+}
+
+fn error_property(error: &JsValue, property: &str) -> String {
+    js_sys::Reflect::get(error, &JsValue::from_str(property))
+        .ok()
+        .and_then(|value| value.as_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "unavailable".to_string())
 }
 
 #[component]
@@ -366,6 +374,17 @@ pub fn App() -> impl IntoView {
                     .and_then(|v| v.as_string())
                     .unwrap_or_else(|| format!("{:?}", err));
 
+                    let error_stack = error_property(&err, "stack");
+                    let error_code = js_sys::Reflect::get(&err, &JsValue::from_str("code"))
+                        .ok()
+                        .map(|value| format!("{:?}", value))
+                        .unwrap_or_else(|| "unavailable".to_string());
+                    let error_constructor = js_sys::Reflect::get(&err, &JsValue::from_str("constructor"))
+                        .ok()
+                        .and_then(|constructor| js_sys::Reflect::get(&constructor, &JsValue::from_str("name")).ok())
+                        .and_then(|name| name.as_string())
+                        .unwrap_or_else(|| "unavailable".to_string());
+
                     let details = if name == "NotReadableError"
                         && message.to_lowercase().contains("audio")
                     {
@@ -383,8 +402,57 @@ pub fn App() -> impl IntoView {
                             "ERROR: Screen capture rejected; exception={} ; message={}",
                             name, message
                         ));
+                        entries.push(format!(
+                            "Capture error details: constructor={}, code={}, stack={}",
+                            error_constructor, error_code, error_stack
+                        ));
                     });
                     set_status.set(details);
+
+                    // Device labels and IDs can reveal personal information, so
+                    // diagnostics report only device counts and label visibility.
+                    match media_devices.enumerate_devices() {
+                        Ok(devices_promise) => {
+                            let device_diagnostics = set_diagnostics;
+                            spawn_local(async move {
+                                match JsFuture::from(devices_promise).await {
+                                    Ok(value) => {
+                                        let devices: js_sys::Array = value.unchecked_into();
+                                        let mut audio_inputs = 0;
+                                        let mut audio_outputs = 0;
+                                        let mut video_inputs = 0;
+                                        let mut labeled_audio_outputs = 0;
+                                        for value in devices.iter() {
+                                            if let Ok(device) = value.dyn_into::<web_sys::MediaDeviceInfo>() {
+                                                match device.kind() {
+                                                    MediaDeviceKind::Audioinput => audio_inputs += 1,
+                                                    MediaDeviceKind::Audiooutput => {
+                                                        audio_outputs += 1;
+                                                        if !device.label().is_empty() {
+                                                            labeled_audio_outputs += 1;
+                                                        }
+                                                    }
+                                                    MediaDeviceKind::Videoinput => video_inputs += 1,
+                                                    _ => {}
+                                                }
+                                            }
+                                        }
+                                        device_diagnostics.update(|entries| entries.push(format!(
+                                            "Devices after capture error: audio_inputs={}, audio_outputs={}, labeled_audio_outputs={}, video_inputs={}",
+                                            audio_inputs, audio_outputs, labeled_audio_outputs, video_inputs
+                                        )));
+                                    }
+                                    Err(error) => device_diagnostics.update(|entries| entries.push(format!(
+                                        "ERROR: enumerateDevices failed: name={}, message={}",
+                                        error_property(&error, "name"), error_property(&error, "message")
+                                    ))),
+                                }
+                            });
+                        }
+                        Err(error) => set_diagnostics.update(|entries| entries.push(format!(
+                            "ERROR: enumerateDevices could not start: {:?}", error
+                        ))),
+                    }
                 }
             }
         });
@@ -700,18 +768,21 @@ pub fn App() -> impl IntoView {
     view! {
         <main class="app">
 
-            <div class="header">
-                <h1>"Screen Share"</h1>
-                <p class="subtitle">
-                    "Share your screen or join someone else's session."
-                </p>
-            </div>
-
-            <section class="share-card">
-
-                <div class="share-icon">
-                    <img src="/public/cat-knight.svg" alt="Kitten knight holding a sword" />
+            <header class="header">
+                <div class="brand-line">
+                    <img class="brand-icon" src="/public/tintim.png" alt="Tintim, the Border Collie" />
+                    <span class="brand-name">"screen-kei"</span>
+                    <span class="secure-pill">"Encrypted by WebRTC"</span>
                 </div>
+                <div class="hero-copy">
+                    <p class="hero-eyebrow">"A CLEARER WAY TO CONNECT"</p>
+                    <h1>"Screen sharing, made simple."</h1>
+                    <p class="subtitle">"Choose how you want to connect."</p>
+                </div>
+            </header>
+
+            <div class="connection-options">
+            <section class="share-card option-card">
 
                 <h2>
                     {move || {
@@ -724,7 +795,7 @@ pub fn App() -> impl IntoView {
                 </h2>
 
                 <p class="description">
-                    "Start a screen sharing session and send the generated ID to another person."
+                    "Start a session and invite someone to watch."
                 </p>
 
                 <button
@@ -750,6 +821,7 @@ pub fn App() -> impl IntoView {
                     width="340" 
                     height="220"
                     class="video-preview"
+                    hidden=move || !sharing.get()
                 >
                 </video> 
                 
@@ -809,14 +881,11 @@ pub fn App() -> impl IntoView {
 
             </section>
 
-            <div class="divider">
-                <span>"OR"</span>
-            </div>
-
-            <section class="join-card">
-                <h2>"Join a screen share"</h2>
+            <section class="join-card option-card">
+                <span class="card-eyebrow">"VIEWER"</span>
+                <h2>"Join a session"</h2>
                 <p class="description">
-                    "Enter the session ID provided by the person sharing their screen."
+                    "Enter the code shared with you."
                 </p>
                 <form class="join-form" on:submit=join_session>
                     <input
@@ -883,6 +952,7 @@ pub fn App() -> impl IntoView {
                     })
                 } else { None }}
             </section>
+            </div>
 
             {move || {
                 if !status.get().is_empty() {
