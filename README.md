@@ -1,56 +1,58 @@
 # screen-kei
 
-Compartilhe sua tela com outra pessoa por uma sessão identificada por código. O **screen-kei** é um app desktop de compartilhamento de tela feito para tornar a conexão simples: quem compartilha inicia a sessão; quem assiste informa o ID recebido.
+[Leia em português](README.pt-BR.md)
 
-> Projeto de demonstração de uma experiência de compartilhamento em tempo real com interface desktop em Rust e transporte de mídia via WebRTC.
+Share your screen with another person through a session ID. **screen-kei** is a desktop screen-sharing app designed to make connecting simple: the host starts a session, and the viewer joins with the ID.
 
-## Visão do produto
+> A showcase project for a real-time screen-sharing experience, with a Rust desktop app and media transport over WebRTC.
 
-![Tela inicial do screen-kei: opções para compartilhar a tela ou entrar em uma sessão](docs/images/screen-kei-home.png)
+## Product overview
 
-Na tela inicial, as duas ações ficam lado a lado: iniciar o compartilhamento e entrar com um ID. A interface também oferece uma prévia local da captura e uma opção para exibir logs de diagnóstico.
+![screen-kei home screen with options to share a screen or join a session](docs/images/screen-kei-home.png)
 
-## Como usar
+The home screen puts the two main actions side by side: start sharing or join with an ID. It also provides a local capture preview and an option to show diagnostic logs.
 
-1. Abra o screen-kei e selecione **Share My Screen**.
-2. Escolha a janela, aba ou tela no seletor de captura do sistema. A permissão de captura é solicitada pelo navegador/WebView.
-3. Compartilhe o ID da sessão gerado com quem vai assistir.
-4. A outra pessoa abre o app, cola o ID em **Join a session** e seleciona **Join Screen**.
-5. Para encerrar, quem está compartilhando fecha a sessão no app.
+## How to use
 
-A captura de tela depende de um contexto seguro e das permissões do sistema. O áudio depende da fonte escolhida e do suporte do navegador/WebView.
+1. Open screen-kei and select **Share My Screen**.
+2. Choose a window, tab, or display in the system capture picker. The browser/WebView will ask for capture permission.
+3. Share the generated session ID with the viewer.
+4. The viewer opens the app, pastes the ID into **Join a session**, and selects **Join Screen**.
+5. The host can end the session from the app.
 
-## Como funciona
+Screen capture requires a secure context and system permissions. Audio availability depends on the selected source and browser/WebView support.
 
-- O app desktop é construído com **Tauri** e **Leptos** (Rust compilado para WebAssembly).
-- Ao iniciar uma sessão, o app pede a captura de tela/áudio, cria um ID e estabelece uma conexão **WebRTC**.
-- Um servidor **WebSocket** em Rust (Axum) coordena a sinalização: troca oferta, resposta e candidatos ICE entre quem compartilha e quem assiste. O servidor mantém as sessões ativas em memória.
-- Depois da negociação, o fluxo de mídia é enviado entre os pares pelo WebRTC; o servidor de sinalização não retransmite o vídeo. O WebRTC protege a mídia em trânsito.
-- O app usa um servidor STUN público para ajudar os pares a encontrar uma rota de conexão. A disponibilidade pode depender da rede e das configurações de firewall.
+## How it works
+
+- The desktop app is built with **Tauri** and **Leptos** (Rust compiled to WebAssembly).
+- When sharing starts, the app requests screen/audio capture, creates a session ID, and sets up a **WebRTC** connection.
+- A Rust **WebSocket** signaling server (Axum) coordinates the exchange of offers, answers, and ICE candidates between host and viewer. Active sessions are held in server memory.
+- After negotiation, media flows directly between peers over WebRTC; the signaling server does not relay the video. WebRTC protects media in transit.
+- The app uses a public STUN server to help peers find a connection route. Connectivity can depend on network and firewall settings.
 
 ```text
-App de quem compartilha ──┐                 ┌── App de quem assiste
-                          ├─ WebSocket ─────┤   sinalização (SDP/ICE)
-                          └════ WebRTC ═════┘   mídia da tela/áudio
-                              peer a peer
+Sharer's app ──────────────┐                 ┌────────────── Viewer's app
+                           ├─ WebSocket ─────┤  signaling (SDP/ICE)
+                           └════ WebRTC ═════┘  screen/audio media
+                                peer to peer
 ```
 
-## Rodar localmente
+## Run locally
 
-É necessário ter Rust, `trunk` e Tauri CLI instalados. Configure o endereço do servidor de sinalização em `frontend/.env`:
+Install Rust, `trunk`, and the Tauri CLI. Set the signaling server URL in `frontend/.env`:
 
 ```env
 SIGNALING_WS_URL=ws://127.0.0.1:9001
 ```
 
-Em um terminal, inicie o servidor:
+Start the server in one terminal:
 
 ```sh
 cd backend
 cargo run
 ```
 
-Em outro terminal, inicie o app desktop:
+Start the desktop app in another terminal:
 
 ```sh
 cd frontend
@@ -58,19 +60,20 @@ trunk serve
 cargo tauri dev
 ```
 
-## CI/CD e deploy no Google Cloud
+## CI/CD and Google Cloud deployment
 
-O deploy do servidor de sinalização é automatizado pelo **GitHub Actions**. Quando há mudanças em `backend/` na branch `main`, o workflow constrói a imagem Docker, envia a imagem ao **Artifact Registry** e aplica a infraestrutura com **Terraform** para atualizar o serviço no **Cloud Run**.
+The signaling server deploys automatically through **GitHub Actions**. When changes are pushed to `backend/` on the `main` branch, the workflow builds a Docker image, pushes it to **Artifact Registry**, and applies the **Terraform** infrastructure to update the service on **Cloud Run**. The workflow can also be run manually. Authentication to Google Cloud uses **Workload Identity Federation**, without storing a long-lived service account key in GitHub.
 
-O plano inicial era automatizar também a compilação e publicação do app desktop pelo pipeline. Como o build do frontend para Windows exige uma etapa de compilação cruzada e mais tempo e recursos de execução, os limites disponíveis no plano gratuito do GitHub Actions tornaram esse caminho pouco viável para este projeto. Por isso, o frontend segue outra via: o script [`deploy-frontend.sh`](deploy-frontend.sh) compila o app Windows na máquina local e envia o pacote para um bucket do Google Cloud Storage. Assim, o backend tem deploy contínuo no Cloud Run, enquanto o build e a publicação do frontend são acionados localmente.
+The original plan was to build and publish the desktop frontend through the pipeline as well. Building the Windows app requires cross-compilation and more runner time and resources; within this project's available GitHub Actions free-plan limits, that approach was not practical. The frontend therefore follows a separate path: [`deploy-frontend.sh`](deploy-frontend.sh) builds the Windows app locally and uploads the package to a Google Cloud Storage bucket. The backend has continuous deployment to Cloud Run, while the frontend build and publication are run locally.
 
+See the [backend deployment guide](backend/README.md) for pipeline and infrastructure setup, and the [frontend guide](frontend/README.md) for desktop build requirements and steps.
 
-## Tecnologias
+## Technologies
 
-**Rust · Tauri · Leptos · WebAssembly · WebRTC · WebSocket · Axum · GCP (Google Cloud Platform)**
+**Rust · Tauri · Leptos · WebAssembly · WebRTC · WebSocket · Axum**
 
-## Estrutura do projeto
+## Project structure
 
-- [`frontend/`](frontend/): interface, integração Tauri e cliente WebRTC.
-- [`backend/`](backend/): servidor de sinalização WebSocket e configuração de infraestrutura.
-- [`docs/images/`](docs/images/): imagens usadas nesta apresentação.
+- [`frontend/`](frontend/): UI, Tauri integration, and WebRTC client.
+- [`backend/`](backend/): WebSocket signaling server and infrastructure configuration.
+- [`docs/images/`](docs/images/): images used in this overview.
